@@ -6,6 +6,7 @@
 #include <cairo-pdf.h>
 #include <cairo-svg.h>
 #include <cairo-ps.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
@@ -16,7 +17,7 @@ typedef struct {
 } memory;
 
 #if LIBRSVG_CHECK_VERSION(2,52,0)
-static int unit_to_px(RsvgLength x){
+static double unit_to_px(RsvgLength x){
   double l = x.length;
   switch(x.unit){
   case RSVG_UNIT_PX:
@@ -32,7 +33,7 @@ static int unit_to_px(RsvgLength x){
 }
 #endif
 
-static void setup_render_handle(RsvgHandle *svg, cairo_t *cr, int width, int height){
+static void setup_render_handle(RsvgHandle *svg, cairo_t *cr, double width, double height){
 #if LIBRSVG_CHECK_VERSION(2,52,0)
   GError *err = NULL;
   RsvgRectangle viewport = {0.0};
@@ -137,7 +138,7 @@ static SEXP write_png(RsvgHandle *svg, int width, int height, double sx, double 
   return res;
 }
 
-static SEXP write_stream(RsvgHandle *svg, int width, int height, double sx, double sy, cairo_surface_t* (*fun) (cairo_write_func_t, void *, double, double), cairo_bool_t is_eps) {
+static SEXP write_stream(RsvgHandle *svg, double width, double height, double sx, double sy, cairo_surface_t* (*fun) (cairo_write_func_t, void *, double, double), cairo_bool_t is_eps) {
   memory buf = {NULL, 0};
   cairo_surface_t *canvas = fun(write_func, &buf, width, height);
   if(is_eps)
@@ -157,6 +158,7 @@ static SEXP write_stream(RsvgHandle *svg, int width, int height, double sx, doub
 }
 
 SEXP R_rsvg(SEXP data, SEXP rwidth, SEXP rheight, SEXP format, SEXP css){
+  const int format_id = Rf_asInteger(format);
   GError *err = NULL;
   //GInputStream *input = g_memory_input_stream_new_from_data(RAW(data), LENGTH(data), NULL);
   //RsvgHandle *svg = rsvg_handle_new_from_stream_sync(input, NULL, RSVG_HANDLE_FLAG_KEEP_IMAGE_DATA, NULL, NULL);
@@ -186,6 +188,11 @@ SEXP R_rsvg(SEXP data, SEXP rwidth, SEXP rheight, SEXP format, SEXP css){
   rsvg_handle_get_intrinsic_dimensions (svg, &has_width, &in_width, &has_height, &in_height, &has_viewbox, &viewbox);
   double input_width = has_viewbox ? viewbox.width : (has_width ? unit_to_px(in_width) : 800);
   double input_height = has_viewbox ? viewbox.height : (has_height ? unit_to_px(in_height) : 800);
+  /* Preserve raster sizing for SVGs with explicit dimensions and no viewBox. */
+  if(!has_viewbox && (format_id < 2 || format_id > 5)){
+    input_width = trunc(input_width);
+    input_height = trunc(input_height);
+  }
   //REprintf("Size: %fx%f\n", input_width, input_height);
 #else
   RsvgDimensionData dimensions;
@@ -223,7 +230,7 @@ SEXP R_rsvg(SEXP data, SEXP rwidth, SEXP rheight, SEXP format, SEXP css){
   sx = 1;
   sy = 1;
 #endif
-  switch(Rf_asInteger(format)){
+  switch(format_id){
   case 0:
     return write_bitmap(svg, width, height, sx, sy);
   case 1:

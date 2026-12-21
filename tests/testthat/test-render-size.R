@@ -63,3 +63,20 @@ test_that("rendering to size works", {
   expect_gt(image_similarity(tmp1, tmp2), 0.99)
   expect_gt(image_similarity(tmp1, tmp3), 0.99)
 })
+
+test_that("SVG output preserves fractional canvas dimensions", {
+  skip_if(package_version(librsvg_version()) < "2.52.0")
+  for (has_viewbox in c(FALSE, TRUE)) {
+    viewbox <- if (has_viewbox) ' viewBox="0 0 101.75 42.25"' else ""
+    svg <- charToRaw(paste0(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="101.75" height="42.25"',
+      viewbox, '><rect width="101.75" height="42.25" fill="steelblue"/></svg>'
+    ))
+    out <- rawToChar(rsvg_svg(svg))
+    size <- regmatches(out, regexec('viewBox="([^"]+)"', out))[[1L]]
+    expect_equal(scan(text = size[2L], quiet = TRUE), c(0, 0, 101.75, 42.25))
+
+    raster_height <- if (has_viewbox) 415L else 416L
+    expect_equal(dim(rsvg(svg, width = 1000)), c(raster_height, 1000L, 4L))
+  }
+})
